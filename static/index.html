@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>lakeside.py — Pixel-Grid Animation Server</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --panel: #141922;
+      --code-bg: #0e1218;
+      --border: #252d3b;
+      --text: #dce4f0;
+      --muted: #7f8ca3;
+      --accent: #7cc4fa;
+      --green: #6ee7b7;
+      --kw: #c792ea;
+      --str: #c3e88d;
+      --num: #f78c6c;
+      --cmt: #5c6b82;
+      --fn: #82aaff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(360px, 1.05fr) minmax(360px, 1fr);
+      gap: 16px;
+      width: 100%;
+      max-width: 1360px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 960px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .frame-shell {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .code-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .live-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--green);
+      background: rgba(110, 231, 183, 0.12);
+      border: 1px solid rgba(110, 231, 183, 0.3);
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--code-bg);
+      border: 1px solid #1e2532;
+      border-radius: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .telemetry-item b {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .code-scroll {
+      flex: 1;
+      background: var(--code-bg);
+      border: 1px solid #1e2532;
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 640px;
+      padding: 10px 0;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .code-line {
+      display: flex;
+      align-items: baseline;
+      padding: 0 12px 0 8px;
+      white-space: pre;
+      border-left: 2px solid transparent;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .code-line.active-stage {
+      background: rgba(124, 196, 250, 0.08);
+      border-left-color: var(--accent);
+    }
+
+    .ln {
+      width: 38px;
+      flex-shrink: 0;
+      text-align: right;
+      padding-right: 12px;
+      color: #465368;
+      user-select: none;
+    }
+
+    .src {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .live-badge {
+      margin-left: 12px;
+      padding: 0 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: var(--green);
+      background: rgba(110, 231, 183, 0.1);
+      border: 1px solid rgba(110, 231, 183, 0.25);
+      flex-shrink: 0;
+    }
+
+    .tok-kw { color: var(--kw); }
+    .tok-str { color: var(--str); }
+    .tok-num { color: var(--num); }
+    .tok-cmt { color: var(--cmt); font-style: italic; }
+    .tok-fn { color: var(--fn); }
+
+    .viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #080a0e;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #1e2532;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+    }
+
+    .hud-top-right {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.92);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+      letter-spacing: 0.02em;
+    }
+
+    .hud-bottom-left {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      font-size: 12px;
+      color: rgba(25, 32, 44, 0.9);
+      background: rgba(255, 255, 255, 0.42);
+      backdrop-filter: blur(2px);
+      padding: 2px 7px;
+      border-radius: 4px;
+      pointer-events: none;
+      letter-spacing: 0.02em;
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--muted);
+      padding: 2px 4px;
+    }
+
+    .status-bar .filename {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .status-bar .run-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+    }
+
+    .dot.paused {
+      background: #fbbf24;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      background: #1b2230;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover {
+      background: #232c3d;
+      border-color: #39465e;
+    }
+
+    button.active {
+      background: rgba(124, 196, 250, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="workspace">
+    <!-- Left Side: Live Code Panel -->
+    <section class="frame-shell">
+      <div class="code-header">
+        <span class="code-title">
+          <span>lakeside.py</span>
+          <span class="live-pill">LIVE EXEC</span>
+        </span>
+        <button id="scopeBtn">full file</button>
+      </div>
+
+      <div class="telemetry-strip">
+        <span class="telemetry-item">t=<b id="telT">0.00s</b></span>
+        <span class="telemetry-item">season=<b id="telSeason">"christmas"</b></span>
+        <span class="telemetry-item">th=<b id="telTh">+0.000</b></span>
+        <span class="telemetry-item">swing=<b id="telSwing">+0.0°</b></span>
+        <span class="telemetry-item">sparkles=<b id="telSparkles">16</b></span>
+        <span class="telemetry-item">particles=<b id="telParticles">72</b></span>
+        <span class="telemetry-item">lights=<b id="telLights">0</b></span>
+      </div>
+
+      <div class="code-scroll" id="codeScroll"></div>
+    </section>
+
+    <!-- Right Side: Pixel-Grid Animation -->
+    <section class="frame-shell">
+      <div class="viewport">
+        <canvas id="display" width="720" height="720"></canvas>
+        <div class="hud-top-right" id="hudTime">t 0.00s</div>
+        <div class="hud-bottom-left" id="hudStats">winter  sparkles: 16  flakes: 72  swing: +0.0°</div>
+      </div>
+
+      <div class="status-bar">
+        <span class="filename">lakeside.py</span>
+        <span class="run-state">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">connecting...</span>
+        </span>
+      </div>
+
+      <div class="controls">
+        <div class="btn-group" id="seasonBtns">
+          <button data-season="christmas" class="active">christmas</button>
+          <button data-season="winter">winter</button>
+          <button data-season="autumn">autumn</button>
+          <button data-season="summer">summer</button>
+        </div>
+        <div class="btn-group">
+          <button id="startBtn">start</button>
+          <button id="pauseBtn">pause</button>
+          <button id="gridBtn" class="active">dot-matrix</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const display = document.getElementById("display");
+    const ctx = display.getContext("2d");
+    const hudTime = document.getElementById("hudTime");
+    const hudStats = document.getElementById("hudStats");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const gridBtn = document.getElementById("gridBtn");
+    const scopeBtn = document.getElementById("scopeBtn");
+    const codeScroll = document.getElementById("codeScroll");
+
+    const telT = document.getElementById("telT");
+    const telSeason = document.getElementById("telSeason");
+    const telTh = document.getElementById("telTh");
+    const telSwing = document.getElementById("telSwing");
+    const telSparkles = document.getElementById("telSparkles");
+    const telParticles = document.getElementById("telParticles");
+    const telLights = document.getElementById("telLights");
+
+    let dotMatrix = true;
+    let paused = true;
+    let hasStarted = false;
+    let showFullFile = false;
+    let ws = null;
+    let sourceLines = [];
+    let renderStartLine = 0;
+    const badgeEls = new Map();
+    const lineEls = new Map();
+
+    // Offscreen canvas for raw 144x144 pixel buffer
+    const rawCanvas = document.createElement("canvas");
+    const rawCtx = rawCanvas.getContext("2d");
+    let rawImageData = null;
+
+    // Offscreen pre-baked dot-matrix grid overlay
+    const gridCanvas = document.createElement("canvas");
+    gridCanvas.width = display.width;
+    gridCanvas.height = display.height;
+    const gridCtx = gridCanvas.getContext("2d");
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function highlightPython(line) {
+      const tokenRe = /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#.*$|\b(?:def|class|return|for|in|if|elif|else|import|from|as|and|or|not|continue|True|False|None)\b|\b\d+(?:\.\d+)?\b|\b(?:np|math)\.(?:sin|cos|exp|clip|abs|round|radians|degrees|array|where|zeros)\b)/g;
+      let out = "";
+      let last = 0;
+      for (const m of line.matchAll(tokenRe)) {
+        out += escapeHtml(line.slice(last, m.index));
+        const tok = m[0];
+        if (tok.startsWith("#")) {
+          out += `<span class="tok-cmt">${escapeHtml(tok)}</span>`;
+        } else if (tok.startsWith('"') || tok.startsWith("'")) {
+          out += `<span class="tok-str">${escapeHtml(tok)}</span>`;
+        } else if (/^\d/.test(tok)) {
+          out += `<span class="tok-num">${tok}</span>`;
+        } else if (tok.startsWith("np.") || tok.startsWith("math.")) {
+          const [mod, fn] = tok.split(".");
+          out += `${mod}.<span class="tok-fn">${fn}</span>`;
+        } else {
+          out += `<span class="tok-kw">${tok}</span>`;
+        }
+        last = m.index + tok.length;
+      }
+      out += escapeHtml(line.slice(last));
+      return out;
+    }
+
+    function renderCodeView() {
+      codeScroll.innerHTML = "";
+      badgeEls.clear();
+      lineEls.clear();
+
+      const startIdx = showFullFile ? 0 : renderStartLine;
+      for (let i = startIdx; i < sourceLines.length; i++) {
+        const lineText = sourceLines[i];
+        const row = document.createElement("div");
+        row.className = "code-line";
+
+        const ln = document.createElement("span");
+        ln.className = "ln";
+        ln.textContent = String(i + 1);
+
+        const src = document.createElement("span");
+        src.className = "src";
+        src.innerHTML = highlightPython(lineText);
+
+        row.appendChild(ln);
+        row.appendChild(src);
+        lineEls.set(i + 1, row);
+
+        // Attach live inline badges to key simulation lines
+        let key = null;
+        if (lineText.includes("def render_frame(")) key = "t";
+        else if (lineText.includes("pal = SEASONS[self.season]")) key = "season";
+        else if (lineText.includes("th = 0.065 * math.sin(")) key = "th";
+        else if (lineText.includes("swing_deg = math.degrees(th)")) key = "swing";
+        else if (lineText.includes("self.sparkle_x, self.sparkle_y")) key = "sparkles";
+        else if (lineText.includes("star_glow = 0.72")) key = "star";
+        else if (lineText.includes("for lx, ly, c_idx, ph in self.xmas_lights:")) key = "lights";
+        else if (lineText.includes("for i in range(FLAKE_COUNT):")) key = "particles";
+
+        if (key) {
+          const badge = document.createElement("span");
+          badge.className = "live-badge";
+          badge.textContent = "...";
+          row.appendChild(badge);
+          badgeEls.set(key, badge);
+        }
+
+        codeScroll.appendChild(row);
+      }
+    }
+
+    async function loadSource() {
+      const res = await fetch("/source");
+      const data = await res.json();
+      sourceLines = data.lines || [];
+      const idx = sourceLines.findIndex((l) => l.includes("def render_frame("));
+      renderStartLine = idx >= 0 ? idx : 0;
+      renderCodeView();
+    }
+
+    scopeBtn.addEventListener("click", () => {
+      showFullFile = !showFullFile;
+      scopeBtn.textContent = showFullFile ? "render_frame" : "full file";
+      scopeBtn.classList.toggle("active", showFullFile);
+      renderCodeView();
+    });
+
+    function buildGridOverlay(w, h) {
+      const cellW = display.width / w;
+      const cellH = display.height / h;
+      gridCtx.clearRect(0, 0, gridCanvas.width, gridCanvas.height);
+      gridCtx.fillStyle = "rgba(8, 10, 15, 0.72)";
+      for (let x = 0; x < w; x++) {
+        gridCtx.fillRect(Math.round(x * cellW), 0, 1, display.height);
+      }
+      for (let y = 0; y < h; y++) {
+        gridCtx.fillRect(0, Math.round(y * cellH), display.width, 1);
+      }
+    }
+
+    let lastActiveLine = null;
+    function updateLiveCode(meta) {
+      const sign = meta.swing_deg >= 0 ? "+" : "";
+      const thRad = (meta.swing_deg * Math.PI) / 180;
+      const thSign = thRad >= 0 ? "+" : "";
+
+      telT.textContent = `${meta.t.toFixed(2)}s`;
+      telSeason.textContent = `"${meta.season}"`;
+      telTh.textContent = `${thSign}${thRad.toFixed(3)}`;
+      telSwing.textContent = `${sign}${meta.swing_deg.toFixed(1)}°`;
+      telSparkles.textContent = String(meta.sparkles);
+      telParticles.textContent = String(meta.particles);
+      telLights.textContent = String(meta.tree_lights ?? 0);
+
+      if (badgeEls.has("t")) badgeEls.get("t").textContent = `t = ${meta.t.toFixed(2)}s`;
+      if (badgeEls.has("season")) badgeEls.get("season").textContent = `season = "${meta.season}"`;
+      if (badgeEls.has("th")) badgeEls.get("th").textContent = `th = ${thSign}${thRad.toFixed(3)} rad`;
+      if (badgeEls.has("swing")) badgeEls.get("swing").textContent = `${sign}${meta.swing_deg.toFixed(1)}°`;
+      if (badgeEls.has("sparkles")) badgeEls.get("sparkles").textContent = `sparkles: ${meta.sparkles}`;
+      if (badgeEls.has("star")) {
+        const starVal = (0.72 + 0.28 * Math.sin(meta.t * 3.2)).toFixed(2);
+        badgeEls.get("star").textContent = meta.season === "christmas" ? `glow = ${starVal}` : "off";
+      }
+      if (badgeEls.has("lights")) {
+        badgeEls.get("lights").textContent = meta.season === "christmas" ? `lit: ${meta.tree_lights}/20` : "off";
+      }
+      if (badgeEls.has("particles")) badgeEls.get("particles").textContent = `${meta.particle_label}: ${meta.particles}`;
+
+      // Highlight active rendering stage cycling smoothly through render_frame
+      const stageKeys = ["t", "season", "sparkles", "star", "lights", "th", "swing", "particles"];
+      const activeKey = stageKeys[Math.floor(meta.t * 3) % stageKeys.length];
+      const badge = badgeEls.get(activeKey);
+      if (badge) {
+        const row = badge.parentElement;
+        if (lastActiveLine && lastActiveLine !== row) {
+          lastActiveLine.classList.remove("active-stage");
+        }
+        row.classList.add("active-stage");
+        lastActiveLine = row;
+      }
+    }
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        statusText.textContent = hasStarted ? "running  30 fps" : "ready — press start";
+        statusDot.classList.toggle("paused", !hasStarted || paused);
+      };
+
+      ws.onclose = () => {
+        statusText.textContent = "reconnecting...";
+        statusDot.classList.add("paused");
+        setTimeout(connect, 1000);
+      };
+
+      ws.onmessage = (event) => {
+        const buf = event.data;
+        const view = new DataView(buf);
+        const headerLen = view.getUint32(0, true);
+        const headerBytes = new Uint8Array(buf, 4, headerLen);
+        const meta = JSON.parse(new TextDecoder().decode(headerBytes));
+        const rgb = new Uint8Array(buf, 4 + headerLen);
+
+        const w = meta.width;
+        const h = meta.height;
+
+        if (rawCanvas.width !== w || rawCanvas.height !== h) {
+          rawCanvas.width = w;
+          rawCanvas.height = h;
+          rawImageData = rawCtx.createImageData(w, h);
+          buildGridOverlay(w, h);
+        }
+
+        const dst = rawImageData.data;
+        for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+          dst[j] = rgb[i];
+          dst[j + 1] = rgb[i + 1];
+          dst[j + 2] = rgb[i + 2];
+          dst[j + 3] = 255;
+        }
+        rawCtx.putImageData(rawImageData, 0, 0);
+
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(rawCanvas, 0, 0, display.width, display.height);
+        if (dotMatrix) {
+          ctx.drawImage(gridCanvas, 0, 0);
+        }
+
+        hudTime.textContent = `t ${meta.t.toFixed(2)}s`;
+        const sign = meta.swing_deg >= 0 ? "+" : "";
+        hudStats.textContent =
+          `${meta.season}  sparkles: ${meta.sparkles}  ${meta.particle_label}: ${meta.particles}  swing: ${sign}${meta.swing_deg.toFixed(1)}°`;
+
+        updateLiveCode(meta);
+      };
+    }
+
+    document.getElementById("seasonBtns").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-season]");
+      if (!btn) return;
+      document.querySelectorAll("#seasonBtns button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ season: btn.dataset.season }));
+      }
+    });
+
+    startBtn.addEventListener("click", () => {
+      hasStarted = true;
+      paused = false;
+      pauseBtn.textContent = "pause";
+      pauseBtn.classList.remove("active");
+      statusDot.classList.remove("paused");
+      statusText.textContent = "running  30 fps";
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ restart: true }));
+      }
+    });
+
+    pauseBtn.addEventListener("click", () => {
+      if (!hasStarted) return;
+      paused = !paused;
+      paused = !paused;
+      pauseBtn.textContent = paused ? "resume" : "pause";
+      pauseBtn.classList.toggle("active", paused);
+      statusDot.classList.toggle("paused", paused);
+      statusText.textContent = paused ? "paused" : "running  30 fps";
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ paused }));
+      }
+    });
+
+    gridBtn.addEventListener("click", () => {
+      dotMatrix = !dotMatrix;
+      gridBtn.classList.toggle("active", dotMatrix);
+    });
+
+    loadSource().then(connect);
+  </script>
+</body>
+</html>
